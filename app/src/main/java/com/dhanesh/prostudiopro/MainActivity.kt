@@ -2031,7 +2031,46 @@ private fun applyExifRotation(context: android.content.Context, uri: Uri, bitmap
     }
 }
 
+private object NativeDngDecoder {
+    private val libraryLoaded = try {
+        System.loadLibrary("prostudiodecoder")
+        true
+    } catch (_: UnsatisfiedLinkError) {
+        false
+    }
+
+    external fun nativeDecode(fileDescriptor: Int, maxDimension: Int): Bitmap?
+
+    fun decode(context: android.content.Context, uri: Uri): Bitmap? {
+        if (!libraryLoaded || Build.VERSION.SDK_INT < Build.VERSION_CODES.R) return null
+        return try {
+            context.contentResolver.openFileDescriptor(uri, "r")?.use { descriptor ->
+                nativeDecode(descriptor.fd, 4096)
+            }
+        } catch (_: Exception) {
+            null
+        } catch (_: LinkageError) {
+            null
+        }
+    }
+}
+
+private fun isDngPhoto(context: android.content.Context, uri: Uri): Boolean {
+    return try {
+        val mimeType = context.contentResolver.getType(uri)?.lowercase().orEmpty()
+        val displayName = queryImageSourceDetails(context, uri).first?.lowercase().orEmpty()
+        mimeType.contains("dng") || displayName.endsWith(".dng")
+    } catch (_: Exception) {
+        false
+    }
+}
+
 private fun decodePhotoBitmap(context: android.content.Context, uri: Uri): Bitmap? {
+    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R && isDngPhoto(context, uri)) {
+        val rawDecoded = NativeDngDecoder.decode(context, uri)
+        if (rawDecoded != null) return applyExifRotation(context, uri, rawDecoded)
+    }
+
     try {
         val decoded = context.contentResolver.openInputStream(uri)?.use { BitmapFactory.decodeStream(it) }
         if (decoded != null) return applyExifRotation(context, uri, decoded)
