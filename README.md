@@ -1,21 +1,42 @@
 # Lumen Photo Studio
 
-An original Android photo-editing app built with Kotlin and Jetpack Compose. This project uses Lightroom Android feature research as a product requirements reference; it does not use Adobe source code, branding, or proprietary assets.
+An original Android photo-editing app built with Kotlin and Jetpack Compose. Lightroom Android research is used as a product-requirements reference only; this project does not use Adobe source code, branding, or proprietary assets.
 
-## Current implementation (0.2.0)
-- Home, Library, Editor, Looks, and Profile navigation
-- Android system photo picker
-- On-device photo preview and non-destructive in-memory adjustment state
-- Light controls: exposure, contrast, highlights, shadows, whites, blacks
-- Color controls: temperature, tint, saturation, vibrance
-- Effects controls: clarity-style local tone adjustment, dehaze-style tone adjustment, vignette, grain
-- Original built-in looks, before/after preview, undo, reset, JPEG export to Pictures/Lumen Studio
+## Current implementation
 
-## Important boundaries
-This is an early working foundation, not a 327-feature Lightroom replacement. RAW workflow, masks, healing, AI/generative tools, cloud sync, catalog management, HDR, advanced curves, geometry, video, and many audited controls remain unimplemented and require separate engineering and testing. Device compatibility and output quality must be tested on physical Android hardware.
+The feature branch currently includes:
+
+- Home, Library, Editor, Projects, Looks, and Profile screens
+- Android system photo picker and persisted editing-session/project state
+- Non-destructive adjustment state with undo, redo, reset, and before/after comparison
+- Light controls: exposure, contrast, highlights, shadows, whites, blacks, and tone controls
+- Color controls: temperature, tint, saturation, vibrance, and an eight-range HSL color mixer
+- Effects: clarity-style adjustment, dehaze-style adjustment, vignette, grain, sharpening, and noise reduction
+- Tone curve controls, RGB/luminance histograms, clipping indicators, and sampled white-balance adjustment
+- Crop ratios, positioning, rotation, straighten, flip, and horizontal/vertical perspective correction
+- Linear, radial, and brush-based exposure masks
+- Basic clone-style spot repair; this is not an AI content-aware healing engine
+- Built-in Looks and user-saved custom Looks
+- Image information and available EXIF camera details
+- JPEG, PNG, and WebP export, output sizing, optional text watermark, safe camera metadata copy for JPEG, and batch export
+- Native Android image-decoder bridge for a DNG import attempt on Android 11/API 30 and newer, with other decoder paths as fallbacks
+
+## Important capability boundaries
+
+This is an actively developed project, not a complete Lightroom replacement. A successful CI build verifies compilation and APK packaging, not full device behavior or parity with Lightroom.
+
+- DNG import has a native platform-decoder path, but representative DNG files and real-device results have not yet been verified. Decoding to a bitmap is not equivalent to a full RAW development pipeline; sensor-linear data and Lightroom-level RAW controls are not claimed.
+- Spot repair is a basic clone-style approximation, not advanced content-aware or AI healing.
+- Brush, gradient, and radial masks are implemented as local adjustment workflows; their quality and performance need physical-device validation.
+- Advanced lens profiles, full point-curve editing, HDR output workflows, AI/generative tools, video editing, cloud sync, and a Lightroom-scale catalog are not claimed as complete.
+- Device compatibility, memory behavior on large images, export fidelity, EXIF behavior, and editing quality require physical Android testing.
 
 ## Build
+
 Open with Android Studio or run:
-`./gradlew :app:assembleDebug`
+
+`gradle :app:assembleDebug`
 
 Package: `com.dhanesh.prostudiopro`
+
+The GitHub Actions workflow builds a debug APK on the development branch. Debug artifacts are not production-signed release APKs.
