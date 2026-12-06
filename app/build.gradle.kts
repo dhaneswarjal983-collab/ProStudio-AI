@@ -5,6 +5,7 @@ plugins {
 }
 
 android {
+    ndkVersion = "27.2.12479018"
     namespace = "com.dhanesh.prostudiopro"
     compileSdk = 35
 
@@ -22,7 +23,18 @@ android {
     }
     kotlinOptions { jvmTarget = "17" }
     buildFeatures { compose = true }
+    externalNativeBuild {
+        cmake {
+            path = file("src/main/cpp/CMakeLists.txt")
+            version = "3.22.1"
+        }
+    }
     packaging { resources.excludes += "/META-INF/{AL2.0,LGPL2.1}" }
+    defaultConfig {
+        externalNativeBuild {
+            cmake { cppFlags += listOf("-std=c++17") }
+        }
+    }
 }
 
 dependencies {
