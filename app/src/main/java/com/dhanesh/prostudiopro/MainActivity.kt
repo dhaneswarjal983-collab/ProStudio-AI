@@ -534,8 +534,8 @@ private fun EditorScreen(source: Bitmap?, sourceUri: Uri?, initialValues: Adjust
                                     }
                                 }
                             }
-                        },
-                    pointerInput(values.brushMaskEnabled, values.brushSize, values.brushFeather, whiteBalancePicker, source, previewSize, rendered, brushEraseMode) {
+                        }
+                        .pointerInput(values.brushMaskEnabled, values.brushSize, values.brushFeather, whiteBalancePicker, source, previewSize, rendered, brushEraseMode) {
                         if (values.brushMaskEnabled && !whiteBalancePicker && source != null) {
                             fun mapBrushPoint(position: Offset): BrushPoint? {
                                 val preview = rendered ?: source
