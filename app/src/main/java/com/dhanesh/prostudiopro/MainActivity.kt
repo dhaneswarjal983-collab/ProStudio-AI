@@ -1942,7 +1942,10 @@ private fun applyExifRotation(context: android.content.Context, uri: Uri, bitmap
 private fun decodePhotoBitmap(context: android.content.Context, uri: Uri): Bitmap? {
     try {
         val decoded = context.contentResolver.openInputStream(uri)?.use { BitmapFactory.decodeStream(it) }
-        return decoded?.let { applyExifRotation(context, uri, it) }
+        if (decoded != null) return applyExifRotation(context, uri, decoded)
+        val platformDecoded = decodeWithPlatformImageDecoder(context, uri)
+        if (platformDecoded != null) return applyExifRotation(context, uri, platformDecoded)
+        return null
     } catch (_: OutOfMemoryError) {
         // Retry at a reduced size only when a full-resolution decode exceeds available memory.
     } catch (_: Exception) {
@@ -1972,6 +1975,24 @@ private fun decodePhotoBitmap(context: android.content.Context, uri: Uri): Bitma
             if (decoded == null) sampleSize *= 2
         }
         decoded?.let { applyExifRotation(context, uri, it) }
+    } catch (_: Exception) {
+        null
+    } catch (_: OutOfMemoryError) {
+        null
+    }
+}
+
+@androidx.annotation.RequiresApi(Build.VERSION_CODES.P)
+private fun decodeWithPlatformImageDecoder(context: android.content.Context, uri: Uri): Bitmap? {
+    return try {
+        val imageSource = android.graphics.ImageDecoder.createSource(context.contentResolver, uri)
+        android.graphics.ImageDecoder.decodeBitmap(imageSource) { decoder, imageInfo, _ ->
+            val largestSide = maxOf(imageInfo.size.width, imageInfo.size.height)
+            var sampleSize = 1
+            while (largestSide / sampleSize > 4096) sampleSize *= 2
+            decoder.setTargetSampleSize(sampleSize)
+            decoder.allocator = android.graphics.ImageDecoder.ALLOCATOR_SOFTWARE
+        }
     } catch (_: Exception) {
         null
     } catch (_: OutOfMemoryError) {
