@@ -1623,15 +1623,10 @@ private fun renderPhoto(source: Bitmap, a: Adjustments, maxDimension: Int): Bitm
                 if (patchW <= 0 || patchH <= 0) return@forEach
                 val patch = IntArray(patchW * patchH)
                 healed.getPixels(patch, 0, patchW, left, top, patchW, patchH)
-                val sampleLeft = left + (spot.sourceOffsetX * w).roundToInt()
-                val sampleTop = top + (spot.sourceOffsetY * h).roundToInt()
-                val canReadSourceRows = sampleLeft >= 0 && sampleTop >= 0 &&
-                    sampleLeft + patchW <= w && sampleTop + patchH <= h
-                val sourceRow = if (canReadSourceRows) IntArray(patchW) else null
+                val sourceRow = IntArray(w)
                 for (py in 0 until patchH) {
-                    if (sourceRow != null) {
-                        cropped.getPixels(sourceRow, 0, patchW, sampleLeft, sampleTop + py, patchW, 1)
-                    }
+                    val sourceY = (top + py + spot.sourceOffsetY * h).roundToInt().coerceIn(0, h - 1)
+                    cropped.getPixels(sourceRow, 0, w, 0, sourceY, w, 1)
                     for (px in 0 until patchW) {
                         val x = left + px
                         val y = top + py
@@ -1639,11 +1634,8 @@ private fun renderPhoto(source: Bitmap, a: Adjustments, maxDimension: Int): Bitm
                         val dy = y - cy
                         val distance = kotlin.math.sqrt(dx * dx + dy * dy)
                         if (distance < radius) {
-                            val sample = if (sourceRow != null) sourceRow[px] else {
-                                val sx = (x + spot.sourceOffsetX * w).roundToInt().coerceIn(0, w - 1)
-                                val sy = (y + spot.sourceOffsetY * h).roundToInt().coerceIn(0, h - 1)
-                                cropped.getPixel(sx, sy)
-                            }
+                            val sourceX = (x + spot.sourceOffsetX * w).roundToInt().coerceIn(0, w - 1)
+                            val sample = sourceRow[sourceX]
                             val t = (1f - distance / radius).coerceIn(0f, 1f)
                             val smooth = t * t * (3f - 2f * t)
                             val blend = smooth * 0.88f
