@@ -1623,31 +1623,43 @@ private fun renderPhoto(source: Bitmap, a: Adjustments, maxDimension: Int): Bitm
                 if (patchW <= 0 || patchH <= 0) return@forEach
                 val patch = IntArray(patchW * patchH)
                 healed.getPixels(patch, 0, patchW, left, top, patchW, patchH)
-                for (py in 0 until patchH) for (px in 0 until patchW) {
-                    val x = left + px
-                    val y = top + py
-                    val dx = x - cx
-                    val dy = y - cy
-                    val distance = kotlin.math.sqrt(dx * dx + dy * dy)
-                    if (distance < radius) {
-                        val sx = (x + spot.sourceOffsetX * w).roundToInt().coerceIn(0, w - 1)
-                        val sy = (y + spot.sourceOffsetY * h).roundToInt().coerceIn(0, h - 1)
-                        val sample = cropped.getPixel(sx, sy)
-                        val t = (1f - distance / radius).coerceIn(0f, 1f)
-                        val smooth = t * t * (3f - 2f * t)
-                        val blend = smooth * 0.88f
-                        val base = patch[py * patchW + px]
-                        val br = ((base shr 16) and 255).toFloat()
-                        val bg = ((base shr 8) and 255).toFloat()
-                        val bb = (base and 255).toFloat()
-                        val sr = ((sample shr 16) and 255).toFloat()
-                        val sg = ((sample shr 8) and 255).toFloat()
-                        val sb = (sample and 255).toFloat()
-                        patch[py * patchW + px] = android.graphics.Color.rgb(
-                            (br * (1f - blend) + sr * blend).roundToInt().coerceIn(0,255),
-                            (bg * (1f - blend) + sg * blend).roundToInt().coerceIn(0,255),
-                            (bb * (1f - blend) + sb * blend).roundToInt().coerceIn(0,255)
-                        )
+                val sampleLeft = left + (spot.sourceOffsetX * w).roundToInt()
+                val sampleTop = top + (spot.sourceOffsetY * h).roundToInt()
+                val canReadSourceRows = sampleLeft >= 0 && sampleTop >= 0 &&
+                    sampleLeft + patchW <= w && sampleTop + patchH <= h
+                val sourceRow = if (canReadSourceRows) IntArray(patchW) else null
+                for (py in 0 until patchH) {
+                    if (sourceRow != null) {
+                        cropped.getPixels(sourceRow, 0, patchW, sampleLeft, sampleTop + py, patchW, 1)
+                    }
+                    for (px in 0 until patchW) {
+                        val x = left + px
+                        val y = top + py
+                        val dx = x - cx
+                        val dy = y - cy
+                        val distance = kotlin.math.sqrt(dx * dx + dy * dy)
+                        if (distance < radius) {
+                            val sample = if (sourceRow != null) sourceRow[px] else {
+                                val sx = (x + spot.sourceOffsetX * w).roundToInt().coerceIn(0, w - 1)
+                                val sy = (y + spot.sourceOffsetY * h).roundToInt().coerceIn(0, h - 1)
+                                cropped.getPixel(sx, sy)
+                            }
+                            val t = (1f - distance / radius).coerceIn(0f, 1f)
+                            val smooth = t * t * (3f - 2f * t)
+                            val blend = smooth * 0.88f
+                            val base = patch[py * patchW + px]
+                            val br = ((base shr 16) and 255).toFloat()
+                            val bg = ((base shr 8) and 255).toFloat()
+                            val bb = (base and 255).toFloat()
+                            val sr = ((sample shr 16) and 255).toFloat()
+                            val sg = ((sample shr 8) and 255).toFloat()
+                            val sb = (sample and 255).toFloat()
+                            patch[py * patchW + px] = android.graphics.Color.rgb(
+                                (br * (1f - blend) + sr * blend).roundToInt().coerceIn(0,255),
+                                (bg * (1f - blend) + sg * blend).roundToInt().coerceIn(0,255),
+                                (bb * (1f - blend) + sb * blend).roundToInt().coerceIn(0,255)
+                            )
+                        }
                     }
                 }
                 healed.setPixels(patch, 0, patchW, left, top, patchW, patchH)
