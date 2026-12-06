@@ -2476,7 +2476,6 @@ private fun savePhoto(context: android.content.Context, bitmap: Bitmap, format: 
     val resolver = context.contentResolver
     var insertedUri: Uri? = null
     return try {
-        val isPng = format == "PNG"
         val extension = when (format) {
             "PNG" -> "png"
             "WEBP" -> "webp"
@@ -2513,7 +2512,12 @@ private fun savePhoto(context: android.content.Context, bitmap: Bitmap, format: 
         }
         val uri = resolver.insert(MediaStore.Images.Media.EXTERNAL_CONTENT_URI, values) ?: return false
         insertedUri = uri
-        val success = resolver.openOutputStream(uri)?.use { bitmap.compress(compressFormat, quality.coerceIn(70, 100), it) } ?: false
+        val compressionQuality = if (format == "WEBP" && Build.VERSION.SDK_INT < Build.VERSION_CODES.R) {
+            quality.coerceIn(70, 99)
+        } else {
+            quality.coerceIn(70, 100)
+        }
+        val success = resolver.openOutputStream(uri)?.use { bitmap.compress(compressFormat, compressionQuality, it) } ?: false
         if (!success) {
             resolver.delete(uri, null, null)
             insertedUri = null
