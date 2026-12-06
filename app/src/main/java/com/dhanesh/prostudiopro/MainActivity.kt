@@ -1183,11 +1183,15 @@ private fun EditorScreen(source: Bitmap?, sourceUri: Uri?, initialValues: Adjust
                 Row(Modifier.fillMaxWidth().padding(top = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     SmallAction("JPEG", { exportFormat = "JPEG" }, Modifier.weight(1f), exportFormat == "JPEG")
                     SmallAction("PNG", { exportFormat = "PNG" }, Modifier.weight(1f), exportFormat == "PNG")
+                    SmallAction("WEBP", { exportFormat = "WEBP" }, Modifier.weight(1f), exportFormat == "WEBP")
                 }
-                if (exportFormat == "JPEG") {
-                    AdjustmentSlider("JPEG quality", exportQuality, 70f, 100f) { exportQuality = it }
+                if (exportFormat == "JPEG" || exportFormat == "WEBP") {
+                    AdjustmentSlider("${exportFormat} quality", exportQuality, 70f, 100f) { exportQuality = it }
+                    if (exportFormat == "WEBP") {
+                        Text("WebP uses Android's built-in encoder; lossless mode is not selected.", color = SecondaryText, fontSize = 10.sp)
+                    }
                 } else {
-                    Text("PNG export is lossless; JPEG quality and camera-metadata options do not apply.", color = SecondaryText, fontSize = 10.sp, modifier = Modifier.padding(top = 6.dp))
+                    Text("PNG export is lossless; quality and camera-metadata options do not apply.", color = SecondaryText, fontSize = 10.sp, modifier = Modifier.padding(top = 6.dp))
                 }
                 Row(Modifier.fillMaxWidth().padding(top = 8.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                     listOf("Original", "2048 px", "1600 px", "1200 px").forEach { size ->
@@ -1215,6 +1219,8 @@ private fun EditorScreen(source: Bitmap?, sourceUri: Uri?, initialValues: Adjust
                 if (exportFormat == "JPEG") {
                     SmallAction(if (preserveCameraMetadata) "CAMERA METADATA: ON" else "CAMERA METADATA: OFF", { preserveCameraMetadata = !preserveCameraMetadata }, Modifier.fillMaxWidth(), preserveCameraMetadata)
                     Text("Optional camera details only. GPS and device serial data are never copied.", color = SecondaryText, fontSize = 10.sp)
+                } else if (preserveCameraMetadata) {
+                    Text("Camera metadata is available for JPEG export only.", color = SecondaryText, fontSize = 10.sp)
                 }
                 SmallAction(if (watermarkEnabled) "WATERMARK: ON" else "WATERMARK: OFF", { watermarkEnabled = !watermarkEnabled }, Modifier.fillMaxWidth(), watermarkEnabled)
                 if (watermarkEnabled) {
@@ -2471,9 +2477,26 @@ private fun savePhoto(context: android.content.Context, bitmap: Bitmap, format: 
     var insertedUri: Uri? = null
     return try {
         val isPng = format == "PNG"
-        val extension = if (isPng) "png" else "jpg"
-        val mimeType = if (isPng) "image/png" else "image/jpeg"
-        val compressFormat = if (isPng) Bitmap.CompressFormat.PNG else Bitmap.CompressFormat.JPEG
+        val extension = when (format) {
+            "PNG" -> "png"
+            "WEBP" -> "webp"
+            else -> "jpg"
+        }
+        val mimeType = when (format) {
+            "PNG" -> "image/png"
+            "WEBP" -> "image/webp"
+            else -> "image/jpeg"
+        }
+        val compressFormat = when (format) {
+            "PNG" -> Bitmap.CompressFormat.PNG
+            "WEBP" -> if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+                Bitmap.CompressFormat.WEBP_LOSSY
+            } else {
+                @Suppress("DEPRECATION")
+                Bitmap.CompressFormat.WEBP
+            }
+            else -> Bitmap.CompressFormat.JPEG
+        }
         val values = ContentValues().apply {
             val cleanedName = requestedName.trim()
                 .replace(Regex("[^\\p{L}\\p{N} _-]"), "_")
@@ -2496,7 +2519,7 @@ private fun savePhoto(context: android.content.Context, bitmap: Bitmap, format: 
             insertedUri = null
             return false
         }
-        if (!isPng && preserveCameraMetadata && sourceUri != null) {
+        if (format == "JPEG" && preserveCameraMetadata && sourceUri != null) {
             copySafeCameraMetadata(context, sourceUri, uri)
         }
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
