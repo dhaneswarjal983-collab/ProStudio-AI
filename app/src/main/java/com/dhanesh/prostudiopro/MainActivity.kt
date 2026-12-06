@@ -2047,6 +2047,8 @@ private object NativeDngDecoder {
             context.contentResolver.openFileDescriptor(uri, "r")?.use { descriptor ->
                 nativeDecode(descriptor.fd, 4096)
             }
+        } catch (_: OutOfMemoryError) {
+            null
         } catch (_: Exception) {
             null
         } catch (_: LinkageError) {
