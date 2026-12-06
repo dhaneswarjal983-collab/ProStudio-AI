@@ -459,6 +459,7 @@ private fun EditorScreen(source: Bitmap?, sourceUri: Uri?, initialValues: Adjust
                 notice = "Preparing batch export..."
                 var exportedCount = 0
                 var failedCount = 0
+                val batchStartedAt = System.currentTimeMillis()
                 val maxDimension = when (batchSize) {
                     "2048 px" -> 2048
                     "1600 px" -> 1600
@@ -489,8 +490,9 @@ private fun EditorScreen(source: Bitmap?, sourceUri: Uri?, initialValues: Adjust
                                     queryImageSourceDetails(context, uri).first
                                         ?.substringBeforeLast(".")
                                         ?.takeIf { it.isNotBlank() }
-                                        ?: "Lumen_Batch_${index + 1}"
+                                        ?: "Photo_${index + 1}"
                                 }
+                                val uniqueBatchName = "Batch_${batchStartedAt}_${index + 1}_${sourceName}_edited"
                                 val saved = withContext(Dispatchers.IO) {
                                     savePhoto(
                                         context,
@@ -499,7 +501,7 @@ private fun EditorScreen(source: Bitmap?, sourceUri: Uri?, initialValues: Adjust
                                         batchQuality,
                                         uri,
                                         batchPreserveMetadata,
-                                        "${sourceName}_edited"
+                                        uniqueBatchName
                                     )
                                 }
                                 if (saved) exportedCount++ else failedCount++
