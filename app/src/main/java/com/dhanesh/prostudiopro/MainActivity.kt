@@ -1948,7 +1948,7 @@ private fun decodePhotoBitmap(context: android.content.Context, uri: Uri): Bitma
         val decoded = context.contentResolver.openInputStream(uri)?.use { BitmapFactory.decodeStream(it) }
         if (decoded != null) return applyExifRotation(context, uri, decoded)
         val platformDecoded = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) decodeWithPlatformImageDecoder(context, uri) else null
-        if (platformDecoded != null) return applyExifRotation(context, uri, platformDecoded)
+        if (platformDecoded != null) return platformDecoded
         return null
     } catch (_: OutOfMemoryError) {
         // Retry at a reduced size only when a full-resolution decode exceeds available memory.
@@ -1956,7 +1956,7 @@ private fun decodePhotoBitmap(context: android.content.Context, uri: Uri): Bitma
         val platformDecoded = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
             decodeWithPlatformImageDecoder(context, uri)
         } else null
-        if (platformDecoded != null) return applyExifRotation(context, uri, platformDecoded)
+        if (platformDecoded != null) return platformDecoded
     }
 
     return try {
