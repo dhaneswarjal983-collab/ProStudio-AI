@@ -549,8 +549,11 @@ private fun EditorScreen(source: Bitmap?, sourceUri: Uri?, initialValues: Adjust
                                     val fit = minOf(boxW / preview.width, boxH / preview.height)
                                     val imageW = preview.width * fit; val imageH = preview.height * fit
                                     val left = (boxW - imageW) / 2f; val top = (boxH - imageH) / 2f
-                                    val nx = ((tap.x - left) / imageW).coerceIn(0f, 1f)
-                                    val ny = ((tap.y - top) / imageH).coerceIn(0f, 1f)
+                                    val rawX = (tap.x - left) / imageW
+                                    val rawY = (tap.y - top) / imageH
+                                    if (rawX !in 0f..1f || rawY !in 0f..1f) return@detectTapGestures
+                                    val nx = rawX
+                                    val ny = rawY
                                     val radius = latestValues.spotRemovalRadius
                                     val offset = radius * 2.8f
                                     val sourceX = if (nx + offset <= 1f) nx + offset else (nx - offset).coerceAtLeast(0f)
