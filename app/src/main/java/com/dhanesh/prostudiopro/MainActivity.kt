@@ -443,6 +443,86 @@ private fun EditorScreen(source: Bitmap?, sourceUri: Uri?, initialValues: Adjust
     var exportFileName by remember(context) { mutableStateOf(exportPreferences.getString("file_name", "Lumen_Edit") ?: "Lumen_Edit") }
     var watermarkText by remember(context) { mutableStateOf(exportPreferences.getString("watermark_text", "Lumen Studio") ?: "Lumen Studio") }
     var notice by remember { mutableStateOf("") }
+    val batchPicker = rememberLauncherForActivityResult(
+        ActivityResultContracts.PickMultipleVisualMedia(20)
+    ) { selectedUris ->
+        if (selectedUris.isNotEmpty() && !busy) {
+            val batchValues = values
+            val batchFormat = exportFormat
+            val batchQuality = exportQuality.roundToInt()
+            val batchSize = exportSize
+            val batchWatermarkEnabled = watermarkEnabled
+            val batchWatermarkText = watermarkText
+            val batchPreserveMetadata = preserveCameraMetadata
+            scope.launch {
+                busy = true
+                notice = "Preparing batch export..."
+                var exportedCount = 0
+                var failedCount = 0
+                val maxDimension = when (batchSize) {
+                    "2048 px" -> 2048
+                    "1600 px" -> 1600
+                    "1200 px" -> 1200
+                    else -> Int.MAX_VALUE
+                }
+                try {
+                    for ((index, uri) in selectedUris.withIndex()) {
+                        var originalBitmap: Bitmap? = null
+                        var renderedOutput: Bitmap? = null
+                        var exportBitmap: Bitmap? = null
+                        try {
+                            originalBitmap = withContext(Dispatchers.IO) {
+                                decodePhotoBitmap(context, uri)
+                            }
+                            if (originalBitmap == null) {
+                                failedCount++
+                            } else {
+                                renderedOutput = withContext(Dispatchers.Default) {
+                                    renderPhoto(originalBitmap!!, batchValues, maxDimension)
+                                }
+                                exportBitmap = if (batchWatermarkEnabled && batchWatermarkText.isNotBlank()) {
+                                    withContext(Dispatchers.Default) {
+                                        applyWatermark(renderedOutput!!, batchWatermarkText)
+                                    }
+                                } else renderedOutput
+                                val sourceName = withContext(Dispatchers.IO) {
+                                    queryImageSourceDetails(context, uri).first
+                                        ?.substringBeforeLast(".")
+                                        ?.takeIf { it.isNotBlank() }
+                                        ?: "Lumen_Batch_${index + 1}"
+                                }
+                                val saved = withContext(Dispatchers.IO) {
+                                    savePhoto(
+                                        context,
+                                        exportBitmap!!,
+                                        batchFormat,
+                                        batchQuality,
+                                        uri,
+                                        batchPreserveMetadata,
+                                        "${sourceName}_edited"
+                                    )
+                                }
+                                if (saved) exportedCount++ else failedCount++
+                            }
+                        } catch (_: OutOfMemoryError) {
+                            failedCount++
+                        } catch (_: Exception) {
+                            failedCount++
+                        } finally {
+                            exportBitmap?.takeIf { it !== originalBitmap && !it.isRecycled }?.recycle()
+                            renderedOutput?.takeIf { it !== originalBitmap && it !== exportBitmap && !it.isRecycled }?.recycle()
+                            originalBitmap?.takeIf { !it.isRecycled }?.recycle()
+                        }
+                        notice = "Batch export: ${index + 1}/${selectedUris.size} processed"
+                    }
+                } finally {
+                    busy = false
+                }
+                repeat(exportedCount) { onSaved() }
+                notice = "Batch complete: $exportedCount exported, $failedCount failed."
+            }
+        }
+    }
     var undo by remember(source, sessionKey) { mutableStateOf(listOf(initialValues)) }
     var undoIndex by remember(source, sessionKey) { mutableIntStateOf(0) }
     val latestValues by rememberUpdatedState(values)
@@ -1202,6 +1282,12 @@ private fun EditorScreen(source: Bitmap?, sourceUri: Uri?, initialValues: Adjust
                     colors = ButtonDefaults.buttonColors(containerColor = Accent),
                     shape = RoundedCornerShape(15.dp)
                 ) { Text(if (busy) "PROCESSING..." else "EXPORT PHOTO", color = Ink, fontWeight = FontWeight.Bold) }
+                SmallAction(
+                    "BATCH EXPORT UP TO 20 PHOTOS",
+                    { batchPicker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)) },
+                    Modifier.fillMaxWidth(),
+                    disabled = busy
+                )
                 if (notice.isNotBlank()) Text(notice, color = Accent, fontSize = 12.sp, modifier = Modifier.padding(top = 10.dp))
             }
             Spacer(Modifier.height(24.dp))
