@@ -1561,6 +1561,7 @@ private fun renderPhoto(source: Bitmap, a: Adjustments, maxDimension: Int): Bitm
     var croppedBitmap: Bitmap? = null
     var outputBitmap: Bitmap? = null
     var brushMaskBitmap: Bitmap? = null
+    var spotHealedBitmap: Bitmap? = null
     var completed = false
     try {
     val matrix = android.graphics.Matrix().apply {
@@ -1606,6 +1607,54 @@ private fun renderPhoto(source: Bitmap, a: Adjustments, maxDimension: Int): Bitm
     croppedBitmap = cropped
     val w = cropped.width
     val h = cropped.height
+    val working = if (a.spotRepairs.isNotEmpty()) {
+        Bitmap.createBitmap(cropped.width, cropped.height, Bitmap.Config.ARGB_8888).also { healed ->
+            spotHealedBitmap = healed
+            val patchPaint = Paint(Paint.ANTI_ALIAS_FLAG)
+            a.spotRepairs.takeLast(40).forEach { spot ->
+                val cx = spot.x * (w - 1)
+                val cy = spot.y * (h - 1)
+                val radius = (spot.radius * minOf(w, h)).coerceAtLeast(1f)
+                val left = (cx - radius).toInt().coerceAtLeast(0)
+                val top = (cy - radius).toInt().coerceAtLeast(0)
+                val right = (cx + radius).toInt().coerceAtMost(w - 1)
+                val bottom = (cy + radius).toInt().coerceAtMost(h - 1)
+                val patchW = right - left + 1
+                val patchH = bottom - top + 1
+                if (patchW <= 0 || patchH <= 0) return@forEach
+                val patch = IntArray(patchW * patchH)
+                healed.getPixels(patch, 0, patchW, left, top, patchW, patchH)
+                for (py in 0 until patchH) for (px in 0 until patchW) {
+                    val x = left + px
+                    val y = top + py
+                    val dx = x - cx
+                    val dy = y - cy
+                    val distance = kotlin.math.sqrt(dx * dx + dy * dy)
+                    if (distance < radius) {
+                        val sx = (x + spot.sourceOffsetX * w).roundToInt().coerceIn(0, w - 1)
+                        val sy = (y + spot.sourceOffsetY * h).roundToInt().coerceIn(0, h - 1)
+                        val sample = cropped.getPixel(sx, sy)
+                        val t = (1f - distance / radius).coerceIn(0f, 1f)
+                        val smooth = t * t * (3f - 2f * t)
+                        val blend = smooth * 0.88f
+                        val base = patch[py * patchW + px]
+                        val br = ((base shr 16) and 255).toFloat()
+                        val bg = ((base shr 8) and 255).toFloat()
+                        val bb = (base and 255).toFloat()
+                        val sr = ((sample shr 16) and 255).toFloat()
+                        val sg = ((sample shr 8) and 255).toFloat()
+                        val sb = (sample and 255).toFloat()
+                        patch[py * patchW + px] = android.graphics.Color.rgb(
+                            (br * (1f - blend) + sr * blend).roundToInt().coerceIn(0,255),
+                            (bg * (1f - blend) + sg * blend).roundToInt().coerceIn(0,255),
+                            (bb * (1f - blend) + sb * blend).roundToInt().coerceIn(0,255)
+                        )
+                    }
+                }
+                healed.setPixels(patch, 0, patchW, left, top, patchW, patchH)
+            }
+        }
+    } else cropped
     val brushMask = if (a.brushMaskEnabled && a.brushExposure != 0f && a.brushStrokes.isNotEmpty()) {
         val maskScale = minOf(1f, 1024f / maxOf(w, h))
         val maskW = (w * maskScale).roundToInt().coerceAtLeast(1)
@@ -1666,32 +1715,15 @@ private fun renderPhoto(source: Bitmap, a: Adjustments, maxDimension: Int): Bitm
     val midtoneTintG = ((midtoneTint shr 8) and 255).toFloat()
     val midtoneTintB = (midtoneTint and 255).toFloat()
     for (y in 0 until h) {
-        cropped.getPixels(row, 0, w, 0, y, w, 1)
-        cropped.getPixels(rowAbove, 0, w, 0, (y - 1).coerceAtLeast(0), w, 1)
-        cropped.getPixels(rowBelow, 0, w, 0, (y + 1).coerceAtMost(h - 1), w, 1)
+        working.getPixels(row, 0, w, 0, y, w, 1)
+        working.getPixels(rowAbove, 0, w, 0, (y - 1).coerceAtLeast(0), w, 1)
+        working.getPixels(rowBelow, 0, w, 0, (y + 1).coerceAtMost(h - 1), w, 1)
         if (brushMask != null && maskRow != null) {
             val maskY = (y.toLong() * brushMask.height / h).toInt().coerceIn(0, brushMask.height - 1)
             brushMask.getPixels(maskRow, 0, brushMask.width, 0, maskY, brushMask.width, 1)
         }
         for (x in 0 until w) {
-            var p = row[x]
-            if (a.spotRepairs.isNotEmpty()) {
-                a.spotRepairs.forEach { spot ->
-                    val cx = spot.x * (w - 1); val cy = spot.y * (h - 1)
-                    val radius = (spot.radius * minOf(w, h)).coerceAtLeast(1f)
-                    val dx = x - cx; val dy = y - cy
-                    val distance = kotlin.math.sqrt(dx * dx + dy * dy)
-                    if (distance < radius) {
-                        val sx = (x + spot.sourceOffsetX * w).roundToInt().coerceIn(0, w - 1)
-                        val sy = (y + spot.sourceOffsetY * h).roundToInt().coerceIn(0, h - 1)
-                        val sample = cropped.getPixel(sx, sy)
-                        val blend = (1f - distance / radius).coerceIn(0f, 1f) * 0.88f
-                        val pr = ((p shr 16) and 255).toFloat(); val pg = ((p shr 8) and 255).toFloat(); val pb = (p and 255).toFloat()
-                        val sr = ((sample shr 16) and 255).toFloat(); val sg = ((sample shr 8) and 255).toFloat(); val sb = (sample and 255).toFloat()
-                        p = android.graphics.Color.rgb((pr * (1f - blend) + sr * blend).roundToInt().coerceIn(0,255), (pg * (1f - blend) + sg * blend).roundToInt().coerceIn(0,255), (pb * (1f - blend) + sb * blend).roundToInt().coerceIn(0,255))
-                    }
-                }
-            }
+            val p = row[x]
             val gradientWeight = if (a.gradientMaskEnabled && a.gradientMaskExposure != 0f) {
                 val nx = x.toFloat() / maxOf(1, w - 1) - 0.5f - a.gradientMaskCenterX
                 val ny = y.toFloat() / maxOf(1, h - 1) - 0.5f - a.gradientMaskCenterY
@@ -1829,6 +1861,7 @@ private fun renderPhoto(source: Bitmap, a: Adjustments, maxDimension: Int): Bitm
         if (croppedBitmap != null && croppedBitmap !== inputBitmap && croppedBitmap !== source && !croppedBitmap.isRecycled) croppedBitmap.recycle()
         if (inputBitmap != null && inputBitmap !== scaled && inputBitmap !== source && !inputBitmap.isRecycled) inputBitmap.recycle()
         if (brushMaskBitmap != null && !brushMaskBitmap!!.isRecycled) brushMaskBitmap!!.recycle()
+        if (spotHealedBitmap != null && spotHealedBitmap !== source && !spotHealedBitmap!!.isRecycled) spotHealedBitmap!!.recycle()
         if (scaled !== source && !scaled.isRecycled) scaled.recycle()
     }
 }
