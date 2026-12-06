@@ -15,6 +15,9 @@ android {
         targetSdk = 35
         versionCode = 2
         versionName = "0.2.0"
+        externalNativeBuild {
+            cmake { cppFlags += listOf("-std=c++17") }
+        }
     }
 
     compileOptions {
@@ -30,11 +33,6 @@ android {
         }
     }
     packaging { resources.excludes += "/META-INF/{AL2.0,LGPL2.1}" }
-    defaultConfig {
-        externalNativeBuild {
-            cmake { cppFlags += listOf("-std=c++17") }
-        }
-    }
 }
 
 dependencies {
