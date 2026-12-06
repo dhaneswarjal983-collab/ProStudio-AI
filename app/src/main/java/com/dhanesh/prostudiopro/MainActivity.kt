@@ -129,11 +129,15 @@ private data class Adjustments(
     val brushExposure: Float = 0f,
     val brushSize: Float = 0.045f,
     val brushFeather: Float = 0.45f,
-    val brushStrokes: List<BrushStroke> = emptyList()
+    val brushStrokes: List<BrushStroke> = emptyList(),
+    val spotRemovalRadius: Float = 0.028f,
+    val spotRemovalEnabled: Boolean = false,
+    val spotRepairs: List<SpotRepair> = emptyList()
 )
 
 private data class BrushPoint(val x: Float, val y: Float)
 private data class BrushStroke(val points: List<BrushPoint>, val size: Float, val feather: Float, val erase: Boolean = false)
+private data class SpotRepair(val x: Float, val y: Float, val radius: Float, val sourceOffsetX: Float, val sourceOffsetY: Float)
 
 private data class ColorMix(
     val hue: Float = 0f,
@@ -537,6 +541,23 @@ private fun EditorScreen(source: Bitmap?, sourceUri: Uri?, initialValues: Adjust
                                 }
                             }
                         }
+                        .pointerInput(values.spotRemovalEnabled, whiteBalancePicker, values.brushMaskEnabled, source, previewSize, rendered) {
+                            if (values.spotRemovalEnabled && !whiteBalancePicker && !values.brushMaskEnabled && source != null) {
+                                detectTapGestures { tap ->
+                                    val preview = rendered ?: source
+                                    val boxW = previewSize.width.toFloat(); val boxH = previewSize.height.toFloat()
+                                    val fit = minOf(boxW / preview.width, boxH / preview.height)
+                                    val imageW = preview.width * fit; val imageH = preview.height * fit
+                                    val left = (boxW - imageW) / 2f; val top = (boxH - imageH) / 2f
+                                    val nx = ((tap.x - left) / imageW).coerceIn(0f, 1f)
+                                    val ny = ((tap.y - top) / imageH).coerceIn(0f, 1f)
+                                    val radius = latestValues.spotRemovalRadius
+                                    val offset = radius * 2.8f
+                                    val sourceX = if (nx + offset <= 1f) nx + offset else (nx - offset).coerceAtLeast(0f)
+                                    update(latestValues.copy(spotRepairs = (latestValues.spotRepairs + SpotRepair(nx, ny, radius, sourceX - nx, 0f)).takeLast(40)))
+                                }
+                            }
+                        }
                         .pointerInput(values.brushMaskEnabled, values.brushSize, values.brushFeather, whiteBalancePicker, source, previewSize, rendered, brushEraseMode) {
                         if (values.brushMaskEnabled && !whiteBalancePicker && source != null) {
                             fun mapBrushPoint(position: Offset): BrushPoint? {
@@ -910,6 +931,20 @@ private fun EditorScreen(source: Bitmap?, sourceUri: Uri?, initialValues: Adjust
                     AdjustmentSlider("Mask vertical position", values.gradientMaskCenterY, -0.5f, 0.5f) { update(values.copy(gradientMaskCenterY = it)) }
                     AdjustmentSlider("Mask feather", values.gradientMaskFeather, 0.05f, 1f) { update(values.copy(gradientMaskFeather = it)) }
                     SmallAction("RESET GRADIENT MASK", { update(values.copy(gradientMaskEnabled = false, gradientMaskCenterX = 0f, gradientMaskCenterY = 0f, gradientMaskAngle = 0f, gradientMaskFeather = 0.55f, gradientMaskExposure = 0f)) }, Modifier.fillMaxWidth())
+                }
+                Text("HEALING / SPOT REMOVAL", color = Accent, fontSize = 11.sp, letterSpacing = 2.sp, fontWeight = FontWeight.Bold, modifier = Modifier.padding(top = 14.dp))
+                Text("Tap a small distraction; a nearby clean sample is blended into the selected area.", color = SecondaryText, fontSize = 11.sp)
+                SmallAction(if (values.spotRemovalEnabled) "SPOT REMOVAL: ON" else "SPOT REMOVAL: OFF", {
+                    update(values.copy(spotRemovalEnabled = !values.spotRemovalEnabled, brushMaskEnabled = false))
+                    whiteBalancePicker = false
+                }, Modifier.fillMaxWidth(), values.spotRemovalEnabled)
+                if (values.spotRemovalEnabled) {
+                    AdjustmentSlider("Repair size", values.spotRemovalRadius, 0.008f, 0.09f) { update(values.copy(spotRemovalRadius = it)) }
+                    Text("Tap directly on the preview. Each repair is one Undo step.", color = SecondaryText, fontSize = 10.sp)
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        SmallAction("UNDO REPAIR", { if (values.spotRepairs.isNotEmpty()) update(values.copy(spotRepairs = values.spotRepairs.dropLast(1))) }, Modifier.weight(1f), values.spotRepairs.isEmpty())
+                        SmallAction("CLEAR REPAIRS", { update(values.copy(spotRepairs = emptyList(), spotRemovalEnabled = false)) }, Modifier.weight(1f), values.spotRepairs.isEmpty())
+                    }
                 }
                 Text("BRUSH MASK", color = Accent, fontSize = 11.sp, letterSpacing = 2.sp, fontWeight = FontWeight.Bold, modifier = Modifier.padding(top = 14.dp))
                 Text("Paint directly on the photo to apply selective exposure.", color = SecondaryText, fontSize = 11.sp)
@@ -1636,7 +1671,24 @@ private fun renderPhoto(source: Bitmap, a: Adjustments, maxDimension: Int): Bitm
             brushMask.getPixels(maskRow, 0, brushMask.width, 0, maskY, brushMask.width, 1)
         }
         for (x in 0 until w) {
-            val p = row[x]
+            var p = row[x]
+            if (a.spotRepairs.isNotEmpty()) {
+                a.spotRepairs.forEach { spot ->
+                    val cx = spot.x * (w - 1); val cy = spot.y * (h - 1)
+                    val radius = (spot.radius * minOf(w, h)).coerceAtLeast(1f)
+                    val dx = x - cx; val dy = y - cy
+                    val distance = kotlin.math.sqrt(dx * dx + dy * dy)
+                    if (distance < radius) {
+                        val sx = (x + spot.sourceOffsetX * w).roundToInt().coerceIn(0, w - 1)
+                        val sy = (y + spot.sourceOffsetY * h).roundToInt().coerceIn(0, h - 1)
+                        val sample = cropped.getPixel(sx, sy)
+                        val blend = (1f - distance / radius).coerceIn(0f, 1f) * 0.88f
+                        val pr = ((p shr 16) and 255).toFloat(); val pg = ((p shr 8) and 255).toFloat(); val pb = (p and 255).toFloat()
+                        val sr = ((sample shr 16) and 255).toFloat(); val sg = ((sample shr 8) and 255).toFloat(); val sb = (sample and 255).toFloat()
+                        p = android.graphics.Color.rgb((pr * (1f - blend) + sr * blend).roundToInt().coerceIn(0,255), (pg * (1f - blend) + sg * blend).roundToInt().coerceIn(0,255), (pb * (1f - blend) + sb * blend).roundToInt().coerceIn(0,255))
+                    }
+                }
+            }
             val gradientWeight = if (a.gradientMaskEnabled && a.gradientMaskExposure != 0f) {
                 val nx = x.toFloat() / maxOf(1, w - 1) - 0.5f - a.gradientMaskCenterX
                 val ny = y.toFloat() / maxOf(1, h - 1) - 0.5f - a.gradientMaskCenterY
@@ -2044,6 +2096,13 @@ private fun adjustmentsToJson(a: Adjustments): JSONObject = JSONObject().apply {
     put("brushExposure", a.brushExposure)
     put("brushSize", a.brushSize)
     put("brushFeather", a.brushFeather)
+    put("spotRemovalEnabled", a.spotRemovalEnabled); put("spotRemovalRadius", a.spotRemovalRadius)
+    put("spotRepairs", JSONArray().apply {
+        a.spotRepairs.takeLast(40).forEach { spot -> put(JSONObject().apply {
+            put("x", spot.x); put("y", spot.y); put("radius", spot.radius)
+            put("sourceOffsetX", spot.sourceOffsetX); put("sourceOffsetY", spot.sourceOffsetY)
+        }) }
+    })
     put("brushStrokes", JSONArray().apply {
         a.brushStrokes.takeLast(40).forEach { stroke ->
             put(JSONObject().apply {
@@ -2118,6 +2177,14 @@ private fun jsonToAdjustments(json: JSONObject): Adjustments {
         radialMaskRadius = json.optDouble("radialMaskRadius", 0.35).toFloat().coerceIn(0.05f, 0.75f),
         radialMaskFeather = json.optDouble("radialMaskFeather", 0.5).toFloat().coerceIn(0.05f, 1f),
         radialMaskExposure = json.optDouble("radialMaskExposure", 0.0).toFloat().coerceIn(-2f, 2f),
+        spotRemovalRadius = json.optDouble("spotRemovalRadius", 0.028).toFloat().coerceIn(0.008f, 0.09f),
+        spotRemovalEnabled = json.optBoolean("spotRemovalEnabled", false),
+        spotRepairs = json.optJSONArray("spotRepairs")?.let { spots -> buildList {
+            for (index in 0 until minOf(spots.length(), 40)) {
+                val item = spots.optJSONObject(index) ?: continue
+                add(SpotRepair(item.optDouble("x", 0.5).toFloat().coerceIn(0f,1f), item.optDouble("y",0.5).toFloat().coerceIn(0f,1f), item.optDouble("radius",0.028).toFloat().coerceIn(0.008f,0.09f), item.optDouble("sourceOffsetX",0.05).toFloat().coerceIn(-1f,1f), item.optDouble("sourceOffsetY",0.0).toFloat().coerceIn(-1f,1f)))
+            }
+        } } ?: emptyList(),
         brushMaskEnabled = json.optBoolean("brushMaskEnabled", false),
         brushExposure = json.optDouble("brushExposure", 0.0).toFloat().coerceIn(-2f, 2f),
         brushSize = json.optDouble("brushSize", 0.045).toFloat().coerceIn(0.005f, 0.14f),
