@@ -1607,7 +1607,7 @@ private fun renderPhoto(source: Bitmap, a: Adjustments, maxDimension: Int): Bitm
     croppedBitmap = cropped
     val w = cropped.width
     val h = cropped.height
-    val working = if (a.spotRepairs.isNotEmpty()) {
+    val working = if (a.spotRemovalEnabled && a.spotRepairs.isNotEmpty()) {
         cropped.copy(Bitmap.Config.ARGB_8888, true).also { healed ->
             spotHealedBitmap = healed
             a.spotRepairs.takeLast(40).forEach { spot ->
