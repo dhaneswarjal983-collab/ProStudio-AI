@@ -110,6 +110,8 @@ private data class Adjustments(
     val cropRatio: Float = 0f,
     val cropOffsetX: Float = 0f,
     val cropOffsetY: Float = 0f,
+    val perspectiveHorizontal: Float = 0f,
+    val perspectiveVertical: Float = 0f,
     val colorMixer: List<ColorMix> = List(8) { ColorMix() },
     val gradientMaskEnabled: Boolean = false,
     val gradientMaskCenterX: Float = 0f,
@@ -892,6 +894,11 @@ private fun EditorScreen(source: Bitmap?, sourceUri: Uri?, initialValues: Adjust
                     update(values.copy(cropOffsetX = 0f, cropOffsetY = 0f))
                 }, Modifier.fillMaxWidth(), values.cropOffsetX == 0f && values.cropOffsetY == 0f)
                 AdjustmentSlider("Straighten", values.rotationFine, -45f, 45f) { update(values.copy(rotationFine = it)) }
+                Text("PERSPECTIVE", color = Accent, fontSize = 10.sp, letterSpacing = 1.5.sp, fontWeight = FontWeight.Bold)
+                Text("Correct converging lines with a subtle four-corner perspective warp.", color = SecondaryText, fontSize = 11.sp)
+                AdjustmentSlider("Horizontal perspective", values.perspectiveHorizontal, -1f, 1f) { update(values.copy(perspectiveHorizontal = it)) }
+                AdjustmentSlider("Vertical perspective", values.perspectiveVertical, -1f, 1f) { update(values.copy(perspectiveVertical = it)) }
+                SmallAction("RESET PERSPECTIVE", { update(values.copy(perspectiveHorizontal = 0f, perspectiveVertical = 0f)) }, Modifier.fillMaxWidth(), values.perspectiveHorizontal == 0f && values.perspectiveVertical == 0f)
                 Spacer(Modifier.height(14.dp))
                 Text("LINEAR GRADIENT MASK", color = Accent, fontSize = 11.sp, letterSpacing = 2.sp, fontWeight = FontWeight.Bold)
                 Text("Feathered selective exposure adjustment.", color = SecondaryText, fontSize = 11.sp)
@@ -1522,6 +1529,25 @@ private fun renderPhoto(source: Bitmap, a: Adjustments, maxDimension: Int): Bitm
         postRotate(a.rotation.toFloat() + a.rotationFine)
         postScale(if (a.flipHorizontal) -1f else 1f, if (a.flipVertical) -1f else 1f)
     }
+    if (a.perspectiveHorizontal != 0f || a.perspectiveVertical != 0f) {
+        val width = scaled.width.toFloat()
+        val height = scaled.height.toFloat()
+        val horizontal = a.perspectiveHorizontal.coerceIn(-1f, 1f) * width * 0.18f
+        val vertical = a.perspectiveVertical.coerceIn(-1f, 1f) * height * 0.18f
+        val sourceCorners = floatArrayOf(0f, 0f, width, 0f, width, height, 0f, height)
+        val targetCorners = floatArrayOf(
+            horizontal.coerceAtLeast(0f) + vertical.coerceAtLeast(0f),
+            vertical.coerceAtLeast(0f) + horizontal.coerceAtMost(0f).let { -it },
+            width - horizontal.coerceAtLeast(0f) + vertical.coerceAtLeast(0f),
+            vertical.coerceAtLeast(0f) - horizontal.coerceAtLeast(0f),
+            width - horizontal.coerceAtMost(0f).let { -it } - vertical.coerceAtLeast(0f),
+            height - vertical.coerceAtLeast(0f) - horizontal.coerceAtMost(0f).let { -it },
+            -horizontal.coerceAtMost(0f).let { -it } - vertical.coerceAtLeast(0f),
+            height - vertical.coerceAtLeast(0f) + horizontal.coerceAtLeast(0f)
+        )
+        val perspectiveMatrix = android.graphics.Matrix()
+        if (perspectiveMatrix.setPolyToPoly(sourceCorners, 0, targetCorners, 0, 4)) matrix.postConcat(perspectiveMatrix)
+    }
     val input = if (a.rotation % 360 != 0 || a.rotationFine != 0f || a.flipHorizontal || a.flipVertical)
         Bitmap.createBitmap(scaled, 0, 0, scaled.width, scaled.height, matrix, true) else scaled
     inputBitmap = input
@@ -1994,6 +2020,7 @@ private fun adjustmentsToJson(a: Adjustments): JSONObject = JSONObject().apply {
     put("rotationFine", a.rotationFine); put("flipHorizontal", a.flipHorizontal)
     put("flipVertical", a.flipVertical); put("cropRatio", a.cropRatio)
     put("cropOffsetX", a.cropOffsetX); put("cropOffsetY", a.cropOffsetY)
+    put("perspectiveHorizontal", a.perspectiveHorizontal); put("perspectiveVertical", a.perspectiveVertical)
     put("colorMixer", JSONArray().apply {
         a.colorMixer.forEach { mix ->
             put(JSONObject().apply {
@@ -2076,6 +2103,8 @@ private fun jsonToAdjustments(json: JSONObject): Adjustments {
         cropRatio = json.optDouble("cropRatio", 0.0).toFloat(),
         cropOffsetX = json.optDouble("cropOffsetX", 0.0).toFloat(),
         cropOffsetY = json.optDouble("cropOffsetY", 0.0).toFloat(),
+        perspectiveHorizontal = json.optDouble("perspectiveHorizontal", 0.0).toFloat().coerceIn(-1f, 1f),
+        perspectiveVertical = json.optDouble("perspectiveVertical", 0.0).toFloat().coerceIn(-1f, 1f),
         colorMixer = mixer,
         gradientMaskEnabled = json.optBoolean("gradientMaskEnabled", false),
         gradientMaskCenterX = json.optDouble("gradientMaskCenterX", 0.0).toFloat().coerceIn(-0.5f, 0.5f),
