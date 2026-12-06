@@ -1608,9 +1608,8 @@ private fun renderPhoto(source: Bitmap, a: Adjustments, maxDimension: Int): Bitm
     val w = cropped.width
     val h = cropped.height
     val working = if (a.spotRepairs.isNotEmpty()) {
-        Bitmap.createBitmap(cropped.width, cropped.height, Bitmap.Config.ARGB_8888).also { healed ->
+        cropped.copy(Bitmap.Config.ARGB_8888, true).also { healed ->
             spotHealedBitmap = healed
-            val patchPaint = Paint(Paint.ANTI_ALIAS_FLAG)
             a.spotRepairs.takeLast(40).forEach { spot ->
                 val cx = spot.x * (w - 1)
                 val cy = spot.y * (h - 1)
